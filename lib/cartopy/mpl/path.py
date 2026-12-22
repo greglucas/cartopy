@@ -12,9 +12,13 @@ and `Matplotlib Path API <https://matplotlib.org/stable/api/path_api.html>`_.
 
 """
 
+import warnings
+
 from matplotlib.path import Path
 import numpy as np
 import shapely
+
+from cartopy._clip import UnassembledRingError
 
 
 def _ensure_path_closed(path):
@@ -128,6 +132,45 @@ def shapely_to_path(shape):
         return Path.make_compound_path(*[shapely_to_path(geom) for geom in shape.geoms])
     else:
         raise ValueError(f'Unsupported shape type {type(shape)}.')
+
+
+def _project_for_drawing(projection, geom, src_crs, skipped):
+    """
+    Project *geom* for drawing, leaving out the parts that cannot be projected.
+
+    `~cartopy.crs.Projection.project_geometry` raises `UnassembledRingError`
+    when a projected ring would have to be joined across a gap. Drawing
+    should not fail because of one such geometry, so the failing geometry
+    is dropped and its source bounds are appended to *skipped*. A multi-part
+    geometry is retried one part at a time, so only the failing parts are
+    dropped. Report the skipped bounds with `_warn_skipped`.
+    """
+    try:
+        return projection.project_geometry(geom, src_crs)
+    except UnassembledRingError:
+        parts = getattr(geom, 'geoms', None)
+        if parts is None:
+            skipped.append(geom.bounds)
+            return shapely.GeometryCollection()
+        return shapely.GeometryCollection([
+            _project_for_drawing(projection, part, src_crs, skipped)
+            for part in parts])
+
+
+def _warn_skipped(skipped, projection):
+    """Warn once about the geometries that `_project_for_drawing` dropped."""
+    if not skipped:
+        return
+    bounds = ', '.join(
+        '({:.6g}, {:.6g}, {:.6g}, {:.6g})'.format(*b) for b in skipped[:5])
+    if len(skipped) > 5:
+        bounds += f' and {len(skipped) - 5} more'
+    warnings.warn(
+        f'{len(skipped)} geometry part(s) could not be projected to '
+        f'{type(projection).__name__} and were not drawn, because a ring has '
+        'a vertex that is not finite or could not be assembled across an '
+        'unresolved interval. Source bounds (minx, miny, maxx, maxy): '
+        f'{bounds}.')
 
 
 def path_to_shapely(path):

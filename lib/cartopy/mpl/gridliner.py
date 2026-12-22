@@ -714,6 +714,7 @@ class Gridliner(matplotlib.artist.Artist):
         map_boundary_path = self.axes.spines["geo"].get_path().transformed(
             self.axes.spines["geo"].get_transform())
         map_boundary = shapely.Polygon(map_boundary_path.vertices)
+        shapely.prepare(map_boundary)
 
         if self.x_inline:
             y_midpoints = self._find_midpoints(lat_lim, lat_ticks)
@@ -930,8 +931,15 @@ class Gridliner(matplotlib.artist.Artist):
                         while padding_factor < max_padding_factor:
 
                             # Non-inline must not run through the outline.
-                            if map_boundary_path.intersects_path(
-                                    this_path, filled=padding > 0):
+                            # The map boundary is reused for every padding
+                            # attempt. Its prepared polygon avoids scanning
+                            # the full path for every label rectangle.
+                            overlaps = (map_boundary.intersects(
+                                shapely.Polygon(this_path.vertices))
+                                if padding > 0 else
+                                map_boundary_path.intersects_path(
+                                    this_path, filled=False))
+                            if overlaps:
 
                                 # Apply new padding.
                                 transform = self._get_padding_transform(

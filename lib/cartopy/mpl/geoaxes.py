@@ -36,6 +36,7 @@ import numpy.ma as ma
 import shapely
 
 from cartopy import config
+from cartopy._clip import UnassembledRingError
 import cartopy.crs as ccrs
 import cartopy.feature
 import cartopy.mpl.contour
@@ -171,8 +172,10 @@ class InterProjectionTransform(mtransforms.Transform):
             return mpath.Path(self.transform(src_path.vertices))
 
         geom = cpath.path_to_shapely(src_path)
-        transformed_geom = self.target_projection.project_geometry(
-            geom, self.source_projection)
+        skipped = []
+        transformed_geom = cpath._project_for_drawing(
+            self.target_projection, geom, self.source_projection, skipped)
+        cpath._warn_skipped(skipped, self.target_projection)
 
         result = cpath.shapely_to_path(transformed_geom)
 
@@ -809,16 +812,50 @@ class GeoAxes(matplotlib.axes.Axes):
                 raise ValueError('Cannot determine extent in'
                                  f' coordinate system {crs!r}')
 
+        # Every artist asks for the extent on every draw, and the answer
+        # only changes with the view, so it is kept for the current view.
+        view = (x1, y1, x2, y2)
+        if getattr(self, '_extent_geoms', (None,))[0] != view:
+            self._extent_geoms = (view, {})
+        cache = self._extent_geoms[1]
+        key = (type(proj), proj)
+        if key not in cache:
+            cache[key] = self._extent_geom_in(proj, domain_in_src_proj)
+        return cache[key]
+
+    def _extent_geom_in(self, proj, domain_in_src_proj):
+        """The part of the map inside the view, as a geometry in *proj*."""
         # Calculate intersection with boundary and project if necessary.
         boundary_poly = shapely.Polygon(self.projection.boundary)
         if proj != self.projection:
             # Erode boundary by threshold to avoid transform issues.
             # This is a workaround for numerical issues at the boundary.
-            eroded_boundary = boundary_poly.buffer(-self.projection.threshold)
+            # The eroded boundary only needs the accuracy of the threshold
+            # it was eroded by, and every vertex it keeps is inverted.
+            eroded_boundary = boundary_poly.buffer(
+                -self.projection.threshold).simplify(self.projection.threshold)
             geom_in_src_proj = eroded_boundary.intersection(
                 domain_in_src_proj)
-            geom_in_crs = proj.project_geometry(geom_in_src_proj,
-                                                self.projection)
+            try:
+                with warnings.catch_warnings():
+                    warnings.filterwarnings(
+                        'error', message='Projection refinement limit reached;',
+                        category=RuntimeWarning)
+                    geom_in_crs = proj.project_geometry(geom_in_src_proj,
+                                                        self.projection)
+            except RuntimeWarning as exc:
+                if not str(exc).startswith('Projection refinement limit reached;'):
+                    raise
+                # The inverse boundary has an unresolved arc, so its bounds
+                # cannot safely cull features. The target domain is a
+                # conservative extent for this lookup.
+                return proj.domain
+            except UnassembledRingError:
+                # The view reaches points whose inverse is undefined, such
+                # as the corners of Spilhaus, so its image has a gap of
+                # unknown shape. The target domain is again a conservative
+                # extent.
+                return proj.domain
         else:
             geom_in_crs = boundary_poly.intersection(domain_in_src_proj)
 
@@ -830,7 +867,9 @@ class GeoAxes(matplotlib.axes.Axes):
         coordinate system.
 
         If no crs is given, the extents' coordinate system will be assumed
-        to be the Geodetic version of this axes' projection.
+        to be the Geodetic version of this axes' projection. Extent edges
+        follow constant coordinate values, including parallels and meridians
+        for geodetic bounds.
 
         Parameters
         ----------
@@ -862,7 +901,25 @@ class GeoAxes(matplotlib.axes.Axes):
                 projected = boundary
 
         if projected is None:
-            projected = self.projection.project_geometry(domain_in_crs, crs)
+            # Extents name coordinate bounds, so their edges are parallels
+            # and meridians even when the coordinate system is geodetic.
+            # Geodesic interpolation would bow a latitude bound and collapse
+            # the top/bottom edges at poles, changing the requested window.
+            # A projection defined by the geodetic system, as PlateCarree
+            # is, joins the corners along parallels and meridians.
+            extent_crs = crs or self.projection.as_geodetic()
+            if extent_crs.is_geodetic():
+                extent_crs = ccrs.Projection(extent_crs)
+            projected = self.projection.project_geometry(domain_in_crs,
+                                                         extent_crs)
+            if not (len(projected.geoms) == 1
+                    and projected.geoms[0].is_closed):
+                # The outline leaves the domain, and its pieces inside it
+                # miss the part of the domain the box encloses beyond them.
+                area = self.projection.project_geometry(
+                    shapely.Polygon(domain_in_crs), extent_crs)
+                if not area.is_empty:
+                    projected = area
         try:
             # This might fail with an unhelpful error message ('need more
             # than 0 values to unpack') if the specified extents fall outside
@@ -1395,7 +1452,8 @@ class GeoAxes(matplotlib.axes.Axes):
         crs: optional
             The :class:`cartopy._crs.CRS` defining the coordinate system in
             which gridlines are drawn.
-            Defaults to :class:`cartopy.crs.PlateCarree`.
+            Defaults to a :class:`cartopy.crs.PlateCarree` on the map's
+            datum, the longitude and latitude the cursor readout shows.
         draw_labels: optional
             Toggle whether to draw labels. For finer control, attributes of
             :class:`Gridliner` may be modified individually. Defaults to False.
@@ -1561,14 +1619,13 @@ class GeoAxes(matplotlib.axes.Axes):
         The :data:`.patch` and :data:`.spines['geo']` are updated to match.
 
         """
+        # The boundary is already in projection coordinates, which are the
+        # data coordinates. Projecting it again would clip it to the domain
+        # and add duplicate edges where it reaches outside x_limits.
         path = cpath.shapely_to_path(self.projection.boundary)
 
-        # Get the outline path in terms of self.transData
-        proj_to_data = self.projection._as_mpl_transform(self) - self.transData
-        trans_path = proj_to_data.transform_path(path)
-
         # Set the boundary - we can make use of the rectangular clipping.
-        self.set_boundary(trans_path)
+        self.set_boundary(path)
 
         # Attach callback events for when the xlim or ylim are changed. This
         # is what triggers the patches to be re-clipped at draw time.

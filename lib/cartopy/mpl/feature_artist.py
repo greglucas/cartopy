@@ -148,13 +148,6 @@ class FeatureArtist(matplotlib.collections.Collection):
         ax = self.axes
         feature_crs = self._feature.crs
 
-        # Get geometries that we need to draw.
-        extent = None
-        try:
-            extent = ax.get_extent(feature_crs)
-        except ValueError:
-            warnings.warn('Unable to determine extent. Defaulting to global.')
-
         if isinstance(self._feature, cfeature.ShapelyFeature):
             # User passed a specific list of geometries.  If they also passed
             # `array` or a list of facecolors then we should keep the colours
@@ -162,6 +155,11 @@ class FeatureArtist(matplotlib.collections.Collection):
             # geometry regardless of whether they are currently in view.
             geoms = self._feature.geometries()
         else:
+            extent = None
+            try:
+                extent = ax.get_extent(feature_crs)
+            except ValueError:
+                warnings.warn('Unable to determine extent. Defaulting to global.')
             # For efficiency on local maps with high resolution features (e.g
             # from Natural Earth), only create paths for geometries that are
             # in view.
@@ -169,6 +167,7 @@ class FeatureArtist(matplotlib.collections.Collection):
 
         # Project (if necessary) and convert geometries to matplotlib paths.
         key = ax.projection
+        skipped = []
         for geom in geoms:
             # As Shapely geometries cannot be relied upon to be
             # hashable, we have to use a WeakValueDictionary to manage
@@ -189,8 +188,11 @@ class FeatureArtist(matplotlib.collections.Collection):
             geom_path = mapping.get(key)
             if geom_path is None:
                 if ax.projection != feature_crs:
-                    projected_geom = ax.projection.project_geometry(
-                        geom, feature_crs)
+                    # A geometry that cannot be projected is cached as an
+                    # empty path, so it is reported once and still keeps its
+                    # place for array and facecolor mapping.
+                    projected_geom = cpath._project_for_drawing(
+                        ax.projection, geom, feature_crs, skipped)
                 else:
                     projected_geom = geom
 
@@ -198,6 +200,8 @@ class FeatureArtist(matplotlib.collections.Collection):
                 mapping[key] = geom_path
 
             yield geom, geom_path
+
+        cpath._warn_skipped(skipped, ax.projection)
 
     def get_paths(self):
         paths = super().get_paths()
