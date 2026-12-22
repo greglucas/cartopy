@@ -462,7 +462,10 @@ without notice:
   the vertices that keep its edges on their original curves there.
 * ``cartopy._clip``: the rest of steps 2 and 3, including drawing along
   the map's edge, and putting the projected pieces back together into
-  lines and polygons.
+  lines and polygons.  ``project_geometries`` is what
+  ``project_geometry`` calls for a list of geometries.  It projects them
+  together, sharing the fixed cost of each step between them, and gives
+  each the result it would have on its own.  Drawing a feature uses it.
 * ``cartopy._resample``: the resampling of step 3.
 * ``cartopy._clip_crs``: the coordinate systems a few projections are
   clipped in instead of longitude and latitude.

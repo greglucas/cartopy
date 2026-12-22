@@ -475,6 +475,27 @@ def test_polygons_of_a_feature_are_projected_as_each_would_be():
 
 
 @pytest.mark.parametrize('projection', [
+    ccrs.Robinson(central_longitude=150),
+    ccrs.Orthographic(-40, 30),
+    ccrs.InterruptedGoodeHomolosine(),
+    ccrs.NorthPolarStereo(),
+], ids=lambda projection: type(projection).__name__)
+def test_lines_of_a_graticule_are_projected_as_each_would_be(projection):
+    # The lines all reach the edge of the map, and some run along it, so
+    # each is clipped. Their pieces are projected together.
+    lines = [shapely.LineString(np.column_stack(
+                 [np.full(50, x), np.linspace(-90, 90, 50)]))
+             for x in range(-180, 181, 20)]
+    lines += [shapely.LineString(np.column_stack(
+                  [np.linspace(-180, 180, 50), np.full(50, y)]))
+              for y in range(-90, 91, 30)]
+    together = projection.project_geometry(lines, ccrs.PlateCarree())
+    for line, drawn in zip(lines, together):
+        assert drawn.equals_exact(
+            projection.project_geometry(line, ccrs.PlateCarree()), 0)
+
+
+@pytest.mark.parametrize('projection', [
     ccrs.Orthographic(-40, 30), ccrs.Gnomonic(40, 10),
     ccrs.NearsidePerspective(10, 40)], ids=type)
 def test_line_meets_a_large_polygon_as_it_would_meet_all_of_it(projection):

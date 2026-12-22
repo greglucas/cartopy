@@ -19,6 +19,7 @@ import numpy as np
 import shapely
 
 from cartopy._clip import UnassembledRingError
+import cartopy.crs
 
 
 def _ensure_path_closed(path):
@@ -155,6 +156,29 @@ def _project_for_drawing(projection, geom, src_crs, skipped):
         return shapely.GeometryCollection([
             _project_for_drawing(projection, part, src_crs, skipped)
             for part in parts])
+
+
+_PROJECT_GEOMETRY = cartopy.crs.Projection.project_geometry
+
+
+def _project_all_for_drawing(projection, geoms, src_crs, skipped):
+    """
+    Project each of *geoms* as `_project_for_drawing` does.
+
+    The geometries are projected together, which is much quicker than one
+    at a time.  If one of them cannot be projected they are projected one
+    by one, so that only the failing parts are dropped.
+    """
+    # A projection with a project_geometry of its own may not take a list,
+    # so it is asked for each geometry.
+    own = getattr(projection.project_geometry, '__func__', None)
+    if own is _PROJECT_GEOMETRY:
+        try:
+            return projection.project_geometry(geoms, src_crs)
+        except UnassembledRingError:
+            pass
+    return [_project_for_drawing(projection, geom, src_crs, skipped)
+            for geom in geoms]
 
 
 def _warn_skipped(skipped, projection):

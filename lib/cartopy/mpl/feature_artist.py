@@ -168,7 +168,19 @@ class FeatureArtist(matplotlib.collections.Collection):
         # Project (if necessary) and convert geometries to matplotlib paths.
         key = ax.projection
         skipped = []
-        for geom in geoms:
+        geoms = list(geoms)
+        # The geometries not drawn in this projection before are projected
+        # together, which is much quicker than one at a time.
+        keys = [_GeomKey(geom) for geom in geoms]
+        cache = FeatureArtist._geom_key_to_path_cache
+        new = list({id(geom): geom for geom, geom_key in zip(geoms, keys)
+                    if key not in cache.get(geom_key, {})}.values())
+        projected = new
+        if new and ax.projection != feature_crs:
+            projected = cpath._project_all_for_drawing(
+                ax.projection, new, feature_crs, skipped)
+        projected = {id(geom): drawn for geom, drawn in zip(new, projected)}
+        for geom, geom_key in zip(geoms, keys):
             # As Shapely geometries cannot be relied upon to be
             # hashable, we have to use a WeakValueDictionary to manage
             # their weak references. The key can then be a simple,
@@ -180,23 +192,15 @@ class FeatureArtist(matplotlib.collections.Collection):
             # The geom-key is also used to access the WeakKeyDictionary
             # cache of transformed geometries. So when the geom-key is
             # garbage collected so are the transformed geometries.
-            geom_key = _GeomKey(geom)
             FeatureArtist._geom_key_to_geometry_cache.setdefault(
                 geom_key, geom)
-            mapping = FeatureArtist._geom_key_to_path_cache.setdefault(
-                geom_key, {})
+            mapping = cache.setdefault(geom_key, {})
             geom_path = mapping.get(key)
             if geom_path is None:
-                if ax.projection != feature_crs:
-                    # A geometry that cannot be projected is cached as an
-                    # empty path, so it is reported once and still keeps its
-                    # place for array and facecolor mapping.
-                    projected_geom = cpath._project_for_drawing(
-                        ax.projection, geom, feature_crs, skipped)
-                else:
-                    projected_geom = geom
-
-                geom_path = cpath.shapely_to_path(projected_geom)
+                # A geometry that cannot be projected is cached as an
+                # empty path, so it is reported once and still keeps its
+                # place for array and facecolor mapping.
+                geom_path = cpath.shapely_to_path(projected[id(geom)])
                 mapping[key] = geom_path
 
             yield geom, geom_path

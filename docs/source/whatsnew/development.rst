@@ -29,6 +29,14 @@ Geometry projection
   ring cannot be assembled across an interval that could not be resolved.
   When features and patches are drawn, only the failing geometry is
   skipped, and one warning gives the source bounds of what was skipped.
+* ``Projection.project_geometry`` also takes a list of geometries and
+  returns a list with the result for each. The geometries are projected
+  together, which is 1.5 to 3 times faster than one call for each when
+  there are many small ones, such as land, lakes, coastlines and rivers.
+  Each result is exactly what its geometry gives on its own.
+* The geometries of a feature are projected together in this way when the
+  feature is first drawn. A projection subclass with its own
+  ``project_geometry`` is still asked for each geometry.
 * Shapely 2.1 and GEOS 3.11 are now required.
 
 Geodetic coordinates

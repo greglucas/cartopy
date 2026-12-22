@@ -149,6 +149,61 @@ def test_other_errors_are_not_swallowed(monkeypatch, error):
     plt.close(fig)
 
 
+def test_geometries_are_projected_together(monkeypatch):
+    from cartopy import _clip
+    import cartopy.mpl.path as cpath
+
+    calls = []
+    original = _clip.project_geometries
+
+    def project_geometries(geoms, src_crs, projection):
+        calls.append(len(geoms))
+        return original(geoms, src_crs, projection)
+
+    monkeypatch.setattr(_clip, 'project_geometries', project_geometries)
+    geoms = [_box(-100, -20), _box(0, 0), _box(100, 20)]
+    fig = plt.figure()
+    ax = fig.add_subplot(projection=ccrs.Robinson())
+    artist = ax.add_geometries(geoms, ccrs.PlateCarree())
+    fig.canvas.draw()
+    fig.canvas.draw()
+    # One call for all three, and none once their paths are cached.
+    assert calls == [3]
+    proj = ax.projection
+    for geom, path in zip(geoms, artist.get_paths()):
+        alone = proj.project_geometry(geom, ccrs.PlateCarree())
+        np.testing.assert_array_equal(
+            path.vertices, cpath.shapely_to_path(alone).vertices)
+    plt.close(fig)
+
+
+def test_one_failure_among_geometries_projected_together(monkeypatch):
+    # When the geometries cannot all be projected in one go they are
+    # projected one by one, and only the failing one is dropped.
+    from cartopy import _clip_source
+
+    bad = _box(100, 20)
+    original = _clip_source._normalise_polygon
+
+    def normalise(polygon, *args):
+        if polygon.equals(bad):
+            raise UnassembledRingError('forced failure')
+        return original(polygon, *args)
+
+    monkeypatch.setattr(_clip_source, '_normalise_polygon', normalise)
+    geoms = [_box(-100, -20), bad, _box(0, 0)]
+    fig = plt.figure()
+    ax = fig.add_subplot(projection=ccrs.Robinson())
+    artist = ax.add_geometries(geoms, ccrs.PlateCarree())
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter('always')
+        fig.canvas.draw()
+    assert len(_skip_warnings(record)) == 1
+    sizes = [len(path.vertices) for path in artist.get_paths()]
+    assert sizes[1] == 0 and sizes[0] > 0 and sizes[2] > 0
+    plt.close(fig)
+
+
 def test_polygon_with_a_vertex_that_is_not_finite_is_skipped():
     fig = plt.figure()
     ax = fig.add_subplot(projection=ccrs.Robinson())

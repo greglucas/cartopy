@@ -1006,12 +1006,15 @@ class Projection(CRS, metaclass=ABCMeta):
 
     def project_geometry(self, geometry, src_crs=None):
         """
-        Project the given geometry into this projection.
+        Project the given geometry, or list of geometries, into this
+        projection.
 
         Parameters
         ----------
         geometry
-            The geometry to (re-)project.
+            The shapely geometry to (re-)project, or a sequence of them.
+            Geometries given together are projected together, which is
+            much quicker than one call for each when there are many.
         src_crs: optional
             The source CRS.  Defaults to None.
 
@@ -1021,7 +1024,9 @@ class Projection(CRS, metaclass=ABCMeta):
         Returns
         -------
         geometry
-            The projected result (a shapely geometry).
+            The projected result (a shapely geometry). For a sequence, a
+            list with the result for each geometry in the order given.
+            Each is the same as when its geometry is projected alone.
 
         """
         if src_crs is None:
@@ -1029,6 +1034,9 @@ class Projection(CRS, metaclass=ABCMeta):
         elif not isinstance(src_crs, CRS):
             raise TypeError('Source CRS must be an instance of CRS'
                             ' or one of its subclasses, or None.')
+        if not isinstance(geometry, shapely.Geometry):
+            return cartopy._clip.project_geometries(list(geometry), src_crs,
+                                                    self)
         geom_type = geometry.geom_type
         method_name = self._method_map.get(geom_type)
         if not method_name:
