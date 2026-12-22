@@ -1,6 +1,36 @@
 Development version
 ===================
 
+Geometry projection
+-------------------
+
+* Geometry is now clipped to the part of the globe a projection can draw
+  before it is projected, and edges that run along the map boundary are
+  drawn on the boundary itself. Projected polygons and lines are more
+  accurate at seams, horizons and interruptions, most visibly for
+  Transverse Mercator, Oblique Mercator, Interrupted Goode Homolosine,
+  Rotated Pole, Spilhaus and the azimuthal projections, and a line that
+  leaves and re-enters the map keeps every visible piece.
+  Geometry within about a tenth of a metre of a seam is drawn on the
+  map's edge there.
+* Projection boundaries are built to a common accuracy, and some are
+  corrected: UTM ``y_limits`` now run from pole to pole, Stereographic
+  applies its false easting and northing to the boundary once instead of
+  twice, and Transverse Mercator is limited to the region that PROJ inverts
+  accurately (a zone around the central meridian with ``approx=True``).
+  Domains, automatic extents and rendered images can change slightly.
+* ``GeoAxes.set_extent`` with a geodetic or default CRS now uses parallels
+  and meridians as the extent edges instead of geodesics, so the extent
+  reaches the requested latitudes exactly. For example, the top of a
+  Mercator map set to 60°N is now exactly 60°N.
+  A full 360° longitude extent also retains the complete polar or azimuthal
+  disk when its two edge meridians project to the same location.
+* ``Projection.project_geometry`` raises a ``ValueError`` when a projected
+  ring cannot be assembled across an interval that could not be resolved.
+  When features and patches are drawn, only the failing geometry is
+  skipped, and one warning gives the source bounds of what was skipped.
+* Shapely 2.1 and GEOS 3.11 are now required.
+
 Geodetic coordinates
 --------------------
 
@@ -21,3 +51,9 @@ Geodetic coordinates
 * ``GeoAxes.tissot`` measures its circles on the map's own ellipsoid instead
   of always on WGS84, so on a spherical map they show exactly the
   projection's distortion.
+
+Deprecations
+------------
+
+* The ``cartopy.trace`` module is deprecated and will be removed in a future
+  release. Cartopy no longer uses it.
