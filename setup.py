@@ -34,6 +34,12 @@ if cython_coverage:
 
 extensions = [
     Extension(
+        'cartopy._resample',
+        [f'lib/cartopy/_resample{ext}'],
+        include_dirs=[np.get_include()],
+        language='c++',
+        define_macros=define_macros),
+    Extension(
         'cartopy.trace',
         [f'lib/cartopy/trace{ext}'],
         include_dirs=[np.get_include()],

@@ -48,7 +48,7 @@ classifiers = [
 dependencies = [
     "numpy>=1.26",
     "matplotlib>=3.8",
-    "shapely>=2.0",
+    "shapely>=2.1",
     "packaging>=21",
     "pyshp>=2.3.1",
     "pyproj>=3.6",
@@ -90,6 +90,7 @@ skip = "docs/source/copyright.rst,*.cpp,*.css,*.examples,*.js,*.html,*.ipynb,*.p
 [tool.check-manifest]
 ignore = [
     "lib/cartopy/_version.py",
+    "lib/cartopy/_resample.cpp",
     "lib/cartopy/trace.cpp",
 ]
 
@@ -100,6 +101,9 @@ python_files = ["test_*.py"]
 filterwarnings = [
     # owslib uses lxml element truth-testing which is deprecated
     "ignore:Truth-testing of elements:FutureWarning",
+    # An unresolved interval in projecting valid input is a clipping bug.
+    # Tests that exercise the warning itself use pytest.warns.
+    "error:Projection refinement limit reached:RuntimeWarning",
 ]
 
 [tool.ruff.lint]
