@@ -40,9 +40,12 @@ Longitude wrapping
     add_cyclic_point
     add_cyclic
 
-
 LinearRing/LineString projection
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. deprecated:: 0.26
+    Cartopy no longer uses this module internally; it is kept only for
+    existing external callers and will be removed in a future release.
 
 .. automodule:: cartopy.trace
 

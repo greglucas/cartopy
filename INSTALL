@@ -66,8 +66,9 @@ Further information about the required dependencies can be found here:
     Python package for 2D plotting. Python package required for any
     graphical capabilities.
 
-**Shapely** 2.0 or later (https://github.com/shapely/shapely)
+**Shapely** 2.1 or later (https://github.com/shapely/shapely)
     Python package for the manipulation and analysis of planar geometric objects.
+    Requires GEOS 3.11 or later, which the Shapely wheels include.
 
 **pyshp** 2.3.1 or later (https://pypi.python.org/pypi/pyshp)
     Pure Python read/write support for ESRI Shapefile format.

@@ -32,6 +32,13 @@ from pyproj.exceptions import ProjError
 import cartopy.crs as ccrs
 
 
+warnings.warn(
+    'The trace module is deprecated and will be removed in a future '
+    'release. Cartopy no longer uses it internally; it is kept only for '
+    'existing external callers.',
+    DeprecationWarning, stacklevel=2)
+
+
 ctypedef struct Point:
     double x
     double y
@@ -118,7 +125,7 @@ cdef class Interpolator:
         self.transformer = Transformer.from_crs(src_crs, dest_crs, always_xy=True)
         self.to_180 = (
             self.transformer.name == "noop" and
-            src_crs.__class__.__name__ in ("PlateCarree", "RotatedPole")
+            getattr(src_crs, "_x_period", None) == 360.0
         )
 
     cdef void set_line(self, const Point &start, const Point &end):
@@ -510,7 +517,7 @@ cdef void _project_segment(double[:] src_from, double[:] src_to,
 
 
 @lru_cache(maxsize=4)
-def _interpolator(src_crs, dest_projection):
+def _interpolator_for(src_kind, dest_kind, src_crs, dest_projection):
     # Get an Interpolator from the given CRS and projection.
     # Callers must hold a reference to these systems for the lifetime
     # of the interpolator. If they get garbage-collected while interpolator
@@ -523,6 +530,23 @@ def _interpolator(src_crs, dest_projection):
         interpolator = CartesianInterpolator()
     interpolator.init(src_crs, dest_projection)
     return interpolator
+
+
+def _interpolator(src_crs, dest_projection):
+    """
+    The interpolator for a source system and a destination projection.
+
+    The pair of systems does not identify the interpolator on its own.
+    Two systems PROJ describes the same way compare and hash equal even
+    when they behave differently: a RotatedPole and a RotatedGeodetic
+    built with the same rotation and an explicitly named datum do, one
+    treating its edges as straight and the other as geodesics, and would
+    otherwise share this cache's one entry and take whichever answer was
+    asked for first. What separates them is their class, so that is
+    made part of the key as well.
+    """
+    return _interpolator_for(type(src_crs), type(dest_projection),
+                             src_crs, dest_projection)
 
 
 def project_linear(geometry not None, src_crs not None,
