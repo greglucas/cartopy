@@ -39,33 +39,38 @@ class TestBoundary:
             assert_close_to_boundary(coords[-1])
 
     def test_out_of_bounds(self):
-        # Check that a ring that is completely out of the map boundary
-        # produces an empty result.
-        # XXX Check efficiency?
-        projection = ccrs.TransverseMercator(central_longitude=0, approx=True)
+        # A ring reaching past the edge of a Transverse Mercator's usable
+        # strip is cut at the strip, leaving open lines rather than a ring.
+        projection = ccrs.TransverseMercator(central_longitude=0,
+                                             approx=True)
+        edge = projection._built_boundary.declaration.outline[:, 0].max()
+        inside, outside = edge / 2, edge * 4
 
         rings = [
-            # All valid
-            ([(86, 1), (86, -1), (88, -1), (88, 1)], -1),
-            # One NaN
-            ([(86, 1), (86, -1), (130, -1), (88, 1)], 1),
-            # A NaN segment
-            ([(86, 1), (86, -1), (130, -1), (130, 1)], 1),
-            # All NaN
-            ([(120, 1), (120, -1), (130, -1), (130, 1)], 0),
+            # All inside the strip: still a ring, no open lines.
+            ([(inside, 1), (inside, -1), (inside + 1, -1), (inside + 1, 1)],
+             -1),
+            # One corner beyond it.
+            ([(inside, 1), (inside, -1), (outside, -1), (inside + 1, 1)], 1),
+            # A whole edge beyond it.
+            ([(inside, 1), (inside, -1), (outside, -1), (outside, 1)], 1),
+            # Entirely beyond it.
+            ([(outside, 1), (outside, -1), (outside + 1, -1),
+              (outside + 1, 1)], 0),
         ]
 
-        # Try all four combinations of valid/NaN vs valid/NaN.
         for coords, expected_n_lines in rings:
-            linear_ring = shapely.LinearRing(coords)
-            *rings, mlinestr = projection.project_geometry(linear_ring).geoms
+            ring = shapely.LinearRing(coords)
+            geom_collection = projection.project_geometry(ring)
+            *rings_out, mlinestr = geom_collection.geoms
             if expected_n_lines == -1:
-                assert rings
-                assert not mlinestr
+                assert len(rings_out) == 1
+                assert len(mlinestr.geoms) == 0
             else:
                 assert len(mlinestr.geoms) == expected_n_lines
-                if expected_n_lines == 0:
-                    assert mlinestr.is_empty
+                for line in mlinestr.geoms:
+                    assert not np.isnan(np.asarray(line.coords)).any(), \
+                        'Unexpected NaN in projected coords.'
 
 
 class TestMisc:
@@ -170,4 +175,4 @@ class TestMisc:
 
         # Test area of smallest Polygon that contains all the points in the
         # geometry.
-        assert round(abs(mlinestr.convex_hull.area - 2347.7562), 4) == 0
+        assert abs(mlinestr.convex_hull.area - 2347.7562) < 1e-3

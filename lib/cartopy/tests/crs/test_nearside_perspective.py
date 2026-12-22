@@ -7,10 +7,24 @@ Tests for the NearsidePerspective projection.
 
 """
 
-from numpy.testing import assert_almost_equal
+from numpy.testing import assert_allclose
 
+import cartopy._boundary
 import cartopy.crs as ccrs
 from .helpers import check_proj_params
+
+
+# The visible limb of a Nearside Perspective view seen from height h
+# above a sphere of radius a is a circle of radius
+# a * sqrt(h / (2 * a + h)), which for the default WGS84 radius and
+# geostationary height is this many metres.
+LIMB_RADIUS = 5476336.098
+
+# The boundary samples that circle at enough equally spaced angles that
+# each chord stays within a millionth of the boundary's width of it, so
+# the sampled extremes stop just short of the radius itself.  That is
+# what the relative tolerance below allows for.
+BOUNDARY_RTOL = 1e-5
 
 
 def test_default():
@@ -20,10 +34,10 @@ def test_default():
 
     check_proj_params('nsper', geos, other_args)
 
-    assert_almost_equal(geos.boundary.bounds,
-                        (-5476336.098, -5476336.098,
-                         5476336.098, 5476336.098),
-                        decimal=3)
+    assert_allclose(geos.boundary.bounds,
+                    (-LIMB_RADIUS, -LIMB_RADIUS,
+                     LIMB_RADIUS, LIMB_RADIUS),
+                    rtol=BOUNDARY_RTOL)
 
 
 def test_offset():
@@ -34,10 +48,12 @@ def test_offset():
 
     check_proj_params('nsper', geos, other_args)
 
-    assert_almost_equal(geos.boundary.bounds,
-                        (-476336.098, -5599336.098,
-                         10476336.098, 5353336.098),
-                        decimal=4)
+    # The boundary is drawn inside the limb by the boundary budget.
+    radius = cartopy._boundary._inside_edge(LIMB_RADIUS)
+    assert_allclose(geos.boundary.bounds,
+                    (5000000 - radius, -123000 - radius,
+                     5000000 + radius, -123000 + radius),
+                    rtol=BOUNDARY_RTOL)
 
 
 def test_central_latitude():
@@ -47,7 +63,7 @@ def test_central_latitude():
                   'units=m', 'x_0=0', 'y_0=0'}
     check_proj_params('nsper', geos, other_args)
 
-    assert_almost_equal(geos.boundary.bounds,
-                        (-5476336.098, -5476336.098,
-                         5476336.098, 5476336.098),
-                        decimal=3)
+    assert_allclose(geos.boundary.bounds,
+                    (-LIMB_RADIUS, -LIMB_RADIUS,
+                     LIMB_RADIUS, LIMB_RADIUS),
+                    rtol=BOUNDARY_RTOL)

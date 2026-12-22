@@ -4,11 +4,15 @@
 # See LICENSE in the root of the repository for full licensing details.
 
 import numpy as np
-from numpy.testing import assert_almost_equal
+from numpy.testing import assert_allclose
 import pytest
 
 import cartopy.crs as ccrs
 from .helpers import check_proj_params
+
+
+# Compare the analytic ellipse axes within its chord approximation budget.
+BOUNDARY_RTOL = 1e-5
 
 
 class TestLambertAzimuthalEqualArea:
@@ -18,12 +22,13 @@ class TestLambertAzimuthalEqualArea:
                       'y_0=0.0'}
         check_proj_params('laea', crs, other_args)
 
-        assert_almost_equal(np.array(crs.x_limits),
-                            [-12755636.1863, 12755636.1863],
-                            decimal=4)
-        assert_almost_equal(np.array(crs.y_limits),
-                            [-12727770.598700099, 12727770.598700099],
-                            decimal=4)
+        # Equatorial authalic aspect gives x radius 2a and y radius a * qp.
+        assert_allclose(np.array(crs.x_limits),
+                        [-12756274.0, 12756274.0],
+                        rtol=BOUNDARY_RTOL)
+        assert_allclose(np.array(crs.y_limits),
+                        [-12727770.598700099, 12727770.598700099],
+                        rtol=BOUNDARY_RTOL)
 
     def test_eccentric_globe(self):
         globe = ccrs.Globe(semimajor_axis=1000, semiminor_axis=500,
@@ -33,10 +38,10 @@ class TestLambertAzimuthalEqualArea:
                       'y_0=0.0'}
         check_proj_params('laea', crs, other_args)
 
-        assert_almost_equal(np.array(crs.x_limits),
-                            [-1999.9, 1999.9], decimal=1)
-        assert_almost_equal(np.array(crs.y_limits),
-                            [-1380.17298647, 1380.17298647], decimal=4)
+        assert_allclose(np.array(crs.x_limits),
+                        [-2000, 2000], rtol=BOUNDARY_RTOL)
+        assert_allclose(np.array(crs.y_limits),
+                        [-1380.17298647, 1380.17298647], rtol=BOUNDARY_RTOL)
 
     def test_offset(self):
         crs = ccrs.LambertAzimuthalEqualArea()

@@ -4,6 +4,7 @@
 # See LICENSE in the root of the repository for full licensing details.
 
 import re
+import warnings
 
 import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
@@ -11,6 +12,7 @@ import numpy as np
 from packaging.version import parse as parse_version
 import pyproj
 import pytest
+import shapely
 
 import cartopy.crs as ccrs
 from cartopy.mpl import _MPL_311
@@ -194,7 +196,11 @@ def test_simple_global():
                  id='RotatedPole'),
     ccrs.Stereographic,
     ccrs.SouthPolarStereo,
-    pytest.param((ccrs.TransverseMercator, dict(approx=True)),
+    # The default algorithm, not the legacy one.  `approx=True` selects
+    # PROJ's older series, which only holds within about twelve degrees of
+    # its central meridian, so a global map drawn with it is a narrow
+    # sliver rather than a world map.
+    pytest.param((ccrs.TransverseMercator, dict(approx=False)),
                  id='TransverseMercator'),
     pytest.param(
         (ccrs.ObliqueMercator, dict(azimuth=0.)), id='ObliqueMercator_default'
@@ -224,6 +230,84 @@ def test_global_map(proj):
             transform=ccrs.Geodetic())
 
     return fig
+
+
+def test_get_extent_with_unresolved_inverse_boundary():
+    proj = ccrs.ObliqueMercator(azimuth=90., central_latitude=-22)
+    fig = plt.figure()
+    ax = fig.add_subplot(projection=proj)
+    ax.set_global()
+    target = ccrs.PlateCarree()
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', RuntimeWarning)
+        extent = ax.get_extent(target)
+    assert extent == (-180, 180, -90, 90)
+    plt.close(fig)
+
+
+@pytest.mark.skipif(proj_version < parse_version("9.6.0"),
+                    reason="Requires PROJ >= 9.6.0")
+@pytest.mark.parametrize('fx, fy', [
+    ((0, 0.2), (0, 0.2)),
+    ((0, 0.4), (0, 0.2)),
+    ((0, 1), (0, 0.2)),
+    ((0.8, 1), (0.8, 1)),
+    ((0, 0.2), (0, 1)),
+])
+def test_get_extent_zoomed_spilhaus(fx, fy):
+    # PROJ's Spilhaus inverse returns non-finite values within a few hundred
+    # kilometres of two corners of the square, although every point there
+    # maps close to one point on the globe. A view reaching into that area
+    # starts its ring inside the gap, which must still be joined.
+    proj = ccrs.Spilhaus()
+    x0, x1 = proj.x_limits
+    y0, y1 = proj.y_limits
+    xs = x0 + np.array(fx) * (x1 - x0)
+    ys = y0 + np.array(fy) * (y1 - y0)
+    fig = plt.figure()
+    ax = fig.add_subplot(projection=proj)
+    ax.set_xlim(xs)
+    ax.set_ylim(ys)
+    target = ccrs.PlateCarree()
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', RuntimeWarning)
+        extent = ax.get_extent(target)
+    plt.close(fig)
+
+    # get_extent inverts the boundary eroded by the threshold, so the view
+    # is sampled inside that eroded boundary.
+    x, y = np.meshgrid(np.linspace(*xs, 60), np.linspace(*ys, 60))
+    inside = shapely.contains_xy(
+        shapely.Polygon(proj.boundary).buffer(-proj.threshold), x, y)
+    lonlat = target.transform_points(proj, x[inside], y[inside])[:, :2]
+    lonlat = lonlat[np.isfinite(lonlat).all(axis=1)]
+    tol = 1e-3
+    assert extent[0] - tol <= lonlat[:, 0].min()
+    assert lonlat[:, 0].max() <= extent[1] + tol
+    assert extent[2] - tol <= lonlat[:, 1].min()
+    assert lonlat[:, 1].max() <= extent[3] + tol
+    if fx[1] - fx[0] < 0.5 and fy[1] - fy[0] < 0.5:
+        # A corner view covers a few degrees, not the whole globe.
+        assert extent[1] - extent[0] < 20
+        assert extent[3] - extent[2] < 20
+
+
+def test_get_extent_unassembled_ring(monkeypatch):
+    # A view whose image cannot be assembled has no known bounds, so the
+    # whole target domain is the conservative answer.
+    from cartopy._clip import UnassembledRingError
+
+    def fail(*args, **kwargs):
+        raise UnassembledRingError('forced failure')
+
+    fig = plt.figure()
+    ax = fig.add_subplot(projection=ccrs.Robinson())
+    ax.set_extent([0, 20, 0, 20], crs=ccrs.PlateCarree())
+    target = ccrs.PlateCarree()
+    monkeypatch.setattr(target, 'project_geometry', fail)
+    x0, y0, x1, y1 = target.domain.bounds
+    assert ax.get_extent(target) == (x0, x1, y0, y1)
+    plt.close(fig)
 
 
 def test_cursor_values():

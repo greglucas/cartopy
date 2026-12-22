@@ -8,12 +8,21 @@ Tests for the Orthographic coordinate system.
 """
 
 import numpy as np
-from numpy.testing import assert_almost_equal
+from numpy.testing import assert_allclose, assert_almost_equal
 import pyproj
 import pytest
 
 import cartopy.crs as ccrs
 from .helpers import check_proj_params
+
+
+# The boundary is a circle of the projection radius, sampled densely
+# enough that every chord stays within a millionth of the boundary's
+# width of the true circle.  The samples therefore stop just short of
+# the radius itself, by at most that same chord tolerance, so the
+# limits are checked against the radius with a relative tolerance
+# safely above it rather than exactly.
+BOUNDARY_RTOL = 1e-5
 
 
 def test_default():
@@ -22,10 +31,10 @@ def test_default():
     check_proj_params('ortho', ortho, other_args)
 
     # WGS84 radius * 0.99999
-    assert_almost_equal(np.array(ortho.x_limits),
-                        [-6378073.21863, 6378073.21863])
-    assert_almost_equal(np.array(ortho.y_limits),
-                        [-6378073.21863, 6378073.21863])
+    assert_allclose(np.array(ortho.x_limits),
+                    [-6378073.21863, 6378073.21863], rtol=BOUNDARY_RTOL)
+    assert_allclose(np.array(ortho.y_limits),
+                    [-6378073.21863, 6378073.21863], rtol=BOUNDARY_RTOL)
 
 
 def test_sphere_globe():
@@ -34,8 +43,8 @@ def test_sphere_globe():
     other_args = {'a=1000', 'lat_0=0.0', 'lon_0=0.0', 'alpha=0.0'}
     check_proj_params('ortho', ortho, other_args)
 
-    assert_almost_equal(ortho.x_limits, [-999.99, 999.99])
-    assert_almost_equal(ortho.y_limits, [-999.99, 999.99])
+    assert_allclose(ortho.x_limits, [-999.99, 999.99], rtol=BOUNDARY_RTOL)
+    assert_allclose(ortho.y_limits, [-999.99, 999.99], rtol=BOUNDARY_RTOL)
 
 
 def test_ellipse_globe():
@@ -49,8 +58,10 @@ def test_ellipse_globe():
     check_proj_params('ortho', ortho, other_args)
 
     # Limits are the same as default since ellipses are not supported.
-    assert_almost_equal(ortho.x_limits, [-6378073.21863, 6378073.21863])
-    assert_almost_equal(ortho.y_limits, [-6378073.21863, 6378073.21863])
+    assert_allclose(ortho.x_limits, [-6378073.21863, 6378073.21863],
+                    rtol=BOUNDARY_RTOL)
+    assert_allclose(ortho.y_limits, [-6378073.21863, 6378073.21863],
+                    rtol=BOUNDARY_RTOL)
 
 
 def test_eccentric_globe():
@@ -65,8 +76,8 @@ def test_eccentric_globe():
     check_proj_params('ortho', ortho, other_args)
 
     # Limits are the same as spheres since ellipses are not supported.
-    assert_almost_equal(ortho.x_limits, [-999.99, 999.99])
-    assert_almost_equal(ortho.y_limits, [-999.99, 999.99])
+    assert_allclose(ortho.x_limits, [-999.99, 999.99], rtol=BOUNDARY_RTOL)
+    assert_allclose(ortho.y_limits, [-999.99, 999.99], rtol=BOUNDARY_RTOL)
 
 
 @pytest.mark.parametrize('lat', [-10, 0, 10])
@@ -78,10 +89,10 @@ def test_central_params(lon, lat):
     check_proj_params('ortho', ortho, other_args)
 
     # WGS84 radius * 0.99999
-    assert_almost_equal(np.array(ortho.x_limits),
-                        [-6378073.21863, 6378073.21863])
-    assert_almost_equal(np.array(ortho.y_limits),
-                        [-6378073.21863, 6378073.21863])
+    assert_allclose(np.array(ortho.x_limits),
+                    [-6378073.21863, 6378073.21863], rtol=BOUNDARY_RTOL)
+    assert_allclose(np.array(ortho.y_limits),
+                    [-6378073.21863, 6378073.21863], rtol=BOUNDARY_RTOL)
 
 
 def test_grid():
@@ -94,10 +105,10 @@ def test_grid():
     other_args = {'a=1.0', 'b=1.0', 'lon_0=0.0', 'lat_0=0.0', 'alpha=0.0'}
     check_proj_params('ortho', ortho, other_args)
 
-    assert_almost_equal(np.array(ortho.x_limits),
-                        [-0.99999, 0.99999])
-    assert_almost_equal(np.array(ortho.y_limits),
-                        [-0.99999, 0.99999])
+    assert_allclose(np.array(ortho.x_limits),
+                    [-0.99999, 0.99999], rtol=BOUNDARY_RTOL)
+    assert_allclose(np.array(ortho.y_limits),
+                    [-0.99999, 0.99999], rtol=BOUNDARY_RTOL)
 
     lats, lons = np.mgrid[0:100:10, 0:100:10].reshape((2, -1))
     expected_x = np.array([
@@ -147,10 +158,10 @@ def test_sphere_transform():
     other_args = {'a=1.0', 'b=1.0', 'lon_0=-100.0', 'lat_0=40.0', 'alpha=0.0'}
     check_proj_params('ortho', ortho, other_args)
 
-    assert_almost_equal(np.array(ortho.x_limits),
-                        [-0.99999, 0.99999])
-    assert_almost_equal(np.array(ortho.y_limits),
-                        [-0.99999, 0.99999])
+    assert_allclose(np.array(ortho.x_limits),
+                    [-0.99999, 0.99999], rtol=BOUNDARY_RTOL)
+    assert_allclose(np.array(ortho.y_limits),
+                    [-0.99999, 0.99999], rtol=BOUNDARY_RTOL)
 
     result = ortho.transform_point(-110.0, 30.0, geodetic)
     assert_almost_equal(result, np.array([-0.1503837, -0.1651911]))
@@ -170,10 +181,10 @@ def test_sphere_rotate():
                   'alpha=180.0'}
     check_proj_params('ortho', ortho, other_args)
 
-    assert_almost_equal(np.array(ortho.x_limits),
-                        [-0.99999, 0.99999])
-    assert_almost_equal(np.array(ortho.y_limits),
-                        [-0.99999, 0.99999])
+    assert_allclose(np.array(ortho.x_limits),
+                    [-0.99999, 0.99999], rtol=BOUNDARY_RTOL)
+    assert_allclose(np.array(ortho.y_limits),
+                    [-0.99999, 0.99999], rtol=BOUNDARY_RTOL)
 
     result = ortho.transform_point(-110.0, 30.0, geodetic)
     if pyproj.__proj_version__ >= '9.5.0':  # support for alpha (azimuthal rotation)

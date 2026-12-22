@@ -18,6 +18,7 @@ import pytest
 import shapely
 
 import cartopy.crs as ccrs
+from .conftest import requires_spilhaus
 
 
 class TestCRS:
@@ -272,6 +273,29 @@ def test_pickle(proj_to_copy):
     assert proj_to_copy == pickled_prj
 
 
+def test_derived_cache_holds_every_transient_attribute():
+    # Projecting something builds up private caches in cartopy._clip and
+    # cartopy._clip_region that are cheaper to rebuild than to carry: the
+    # boundary indexed for point queries, the clipping CRS for a source
+    # system. They live in _derived_cache, which __getstate__ drops (see
+    # Projection._derived), rather than as attributes those modules set on
+    # the projection from outside, which a pickle would carry by accident.
+    projection = ccrs.Mollweide()
+    quad = shapely.Polygon([(-30, -20), (30, -20), (30, 20), (-30, 20)])
+    projection.project_geometry(quad, ccrs.RotatedPole(pole_longitude=10))
+    assert '_derived_cache' in projection.__dict__
+
+    stray = {'_clipping_crs_cache', '_clip_boundary'}
+    assert not stray & projection.__dict__.keys()
+
+    fh = BytesIO()
+    pickle.dump(projection, fh)
+    fh.seek(0)
+    reloaded = pickle.load(fh)
+
+    assert '_derived_cache' not in reloaded.__dict__
+
+
 def test_deepcopy(proj_to_copy):
     prj_cp = copy.deepcopy(proj_to_copy)
     assert proj_to_copy.proj4_params == prj_cp.proj4_params
@@ -445,10 +469,6 @@ def test_lonlat_plate_carree():
     assert_almost_equal(coords[[0, -1]], [(-170, 10), (170, 20)])
 
 
-def test_plate_carree_negative_zero():
-    assert ccrs.PlateCarree(-0.0) == ccrs.PlateCarree(0)
-
-
 def test_geographic_bounds_no_area_of_use():
     # Should default to global bounds if no area of use
     wkt = ('GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",'
@@ -469,3 +489,73 @@ def test_geographic_bounds_with_area_of_use():
     p_cartopy = ccrs.Projection(p)
     x0, x1, y0, y1 = p_cartopy.bounds
     assert_array_equal((x1, y0, x0, y1), p.area_of_use.bounds)
+
+
+def test_plate_carree_negative_zero():
+    assert ccrs.PlateCarree(-0.0) == ccrs.PlateCarree(0)
+
+
+# Projections whose boundary build calls PROJ, so it waits for first use.
+LAZY_BOUNDARY_FACTORIES = [
+    ccrs.TransverseMercator, ccrs.Robinson, ccrs.Mollweide,
+    ccrs.AzimuthalEquidistant, ccrs.InterruptedGoodeHomolosine,
+    lambda: ccrs.UTM(30), ccrs.EuroPP, ccrs.LambertConformal,
+    ccrs.LambertCylindrical, ccrs.AlbersEqualArea, ccrs.EquidistantConic,
+    ccrs.Sinusoidal, ccrs.RotatedPole, ccrs.ObliqueMercator,
+    pytest.param(ccrs.Spilhaus, marks=requires_spilhaus)]
+
+
+@pytest.mark.parametrize('factory', LAZY_BOUNDARY_FACTORIES)
+def test_lazy_boundary_survives_pickle(factory):
+    import pickle
+
+    projection = factory()
+    assert '_built_boundary' not in projection.__dict__
+    restored = pickle.loads(pickle.dumps(projection))
+    assert '_built_boundary' not in restored.__dict__
+    assert restored.boundary.equals_exact(projection.boundary, 0)
+    assert restored.x_limits == projection.x_limits
+    assert restored.y_limits == projection.y_limits
+    # RotatedPole's rectangle needs no build; only its clipping pieces wait.
+    assert (restored._built_boundary.clip_crs
+            == projection._built_boundary.clip_crs)
+    assert '_built_boundary' in restored.__dict__
+    # A built boundary is not pickled; it is built again when needed.
+    assert '_built_boundary' not in pickle.loads(
+        pickle.dumps(restored)).__dict__
+
+
+def test_concurrent_lazy_boundary_readers():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    # The threads meet just before they ask for the boundary, and not while
+    # it is built, since cached_property lets only one in before Python 3.12.
+    projection = ccrs.Robinson()
+    rendezvous = Barrier(2)
+
+    def read_boundary(_):
+        rendezvous.wait(timeout=5)
+        return projection.boundary
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(read_boundary, range(2)))
+    assert results[0].equals_exact(results[1], 0)
+
+
+@pytest.mark.parametrize('factory', LAZY_BOUNDARY_FACTORIES)
+def test_lazy_boundary_survives_deepcopy_and_threshold(factory):
+    projection = factory()
+    duplicate = copy.deepcopy(projection)
+    assert '_built_boundary' not in duplicate.__dict__
+    assert duplicate == projection
+    assert hash(duplicate) == hash(projection)
+    assert duplicate.boundary.equals_exact(projection.boundary, 0)
+    assert duplicate.threshold == projection.threshold
+
+    # A threshold set before the boundary is first built survives the
+    # build, even where the build works one out from the boundary.
+    projection = factory()
+    projection.threshold = 12345.0
+    projection.boundary
+    assert projection.threshold == 12345.0

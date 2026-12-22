@@ -6,6 +6,7 @@
 import matplotlib.pyplot as plt
 import numpy as np
 from numpy.testing import assert_array_almost_equal, assert_array_equal
+import pytest
 
 import cartopy.crs as ccrs
 
@@ -81,6 +82,21 @@ def test_domain_extents():
     ax = plt.axes(projection=ccrs.OSGB(approx=False))
     ax.set_extent((0, 7e5, 0, 13e5), ccrs.OSGB(approx=False))
     assert_array_equal(ax.viewLim.get_points(), [[0, 0], [7e5, 13e5]])
+
+
+@pytest.mark.parametrize('factory', [ccrs.LambertZoneII,
+                                     lambda: ccrs.epsg(27572)])
+def test_extent_beyond_the_domain(factory):
+    # The requested box reaches past every side of the Lambert zone II
+    # domain, so only a short stretch of its outline lies inside it.  The
+    # extent is still the whole domain the box encloses, not the bounds
+    # of that stretch.
+    projection = factory()
+    ax = plt.axes(projection=projection)
+    ax.set_extent([-7, 12, 40, 53], crs=ccrs.PlateCarree())
+    assert_array_almost_equal(ax.viewLim.get_points(),
+                              [[projection.x_limits[0], projection.y_limits[0]],
+                               [projection.x_limits[1], projection.y_limits[1]]])
 
 
 def test_update_lim():

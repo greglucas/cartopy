@@ -23,6 +23,8 @@ def test_empty_plot():
 @pytest.mark.filterwarnings(
     "ignore:invalid value encountered in linestrings:RuntimeWarning"
 )
+@pytest.mark.filterwarnings(
+    'error:Projection refinement limit reached:RuntimeWarning')
 def test_triplot_bbox_tight():
     """Test triplot with a tight bbox (#1060)."""
     x = np.degrees([-0.101, -0.090, -0.069])

@@ -35,8 +35,13 @@ def test_default_with_cutoff():
     assert hash(crs) != hash(default)
     assert hash(crs) == hash(crs2)
 
+    # The northing range runs from the far side of the cutoff parallel,
+    # at the antipodal longitude, up to the ends of that parallel, which
+    # are the corners of the lon/lat frame the boundary is the image of.
+    # PROJ puts (lon_0 + 180, cutoff) at a northing of 30794057.579331.
     assert_array_almost_equal(crs.y_limits,
-                              (-49788019.81831982, 30793476.08487709))
+                              (-49788019.81831982, 30794057.57933142),
+                              decimal=3)
 
 
 def test_sphere():
@@ -91,7 +96,9 @@ class Test_LambertConformal_standard_parallels:
         expected_x = (-19939660, 19939660)
         expected_y = (-735590302, -8183795)
         if pyproj.__proj_version__ >= '9.2.0':
-            expected_x = (-19840440, 19840440)
+            # Widest at the ends of the cutoff parallel: PROJ puts the
+            # frame corner (lon_0 + 180, cutoff) at this easting.
+            expected_x = (-19840551, 19840551)
             expected_y = (-370239953, -8191953)
         print(s_pole_crs.x_limits)
         assert_array_almost_equal(s_pole_crs.x_limits,
@@ -106,7 +113,9 @@ class Test_LambertConformal_standard_parallels:
         expected_x = (-20130569, 20130569)
         expected_y = (-8170229, 726200683)
         if pyproj.__proj_version__ >= '9.2.0':
-            expected_x = (-20222156, 20222156)
+            # Widest at the ends of the cutoff parallel: PROJ puts the
+            # frame corner (lon_0 + 180, cutoff) at this easting.
+            expected_x = (-20222269, 20222269)
             expected_y = (-8164817, 360848719)
         assert_array_almost_equal(n_pole_crs.x_limits,
                                   expected_x,

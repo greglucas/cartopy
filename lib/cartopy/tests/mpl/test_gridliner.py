@@ -618,7 +618,19 @@ def test_gridliner_labels_zoom():
     assert labels == ['15°W', '10°W', '5°W', '0°', '5°E']
     # After zoom, we may not be using all the available labels.
     assert len(gl._all_labels) == 24
-    assert gl._labels == gl._all_labels[:20]
+    assert gl._labels == gl._all_labels[:18]
+    labels = [a.get_text() for a in gl.left_label_artists if a.get_visible()]
+    assert labels == ['50°N', '55°N', '60°N', '65°N']
+
+
+def test_gridliner_with_globe():
+    fig = plt.figure()
+    proj = ccrs.PlateCarree(globe=ccrs.Globe(semimajor_axis=12345))
+    ax = fig.add_subplot(1, 1, 1, projection=proj)
+    gl = ax.gridlines()
+    fig.draw_without_rendering()
+
+    assert gl in ax.artists
 
 
 def test_gridliner_epsg_datum():
@@ -644,16 +656,6 @@ def test_gridliner_epsg_datum():
     assert np.all(np.hypot(*(wgs84 - on_map).T) > 30)
     fig.draw_without_rendering()
     plt.close(fig)
-
-
-def test_gridliner_with_globe():
-    fig = plt.figure()
-    proj = ccrs.PlateCarree(globe=ccrs.Globe(semimajor_axis=12345))
-    ax = fig.add_subplot(1, 1, 1, projection=proj)
-    gl = ax.gridlines()
-    fig.draw_without_rendering()
-
-    assert gl in ax.artists
 
 
 def test_gridliner_geo_labels_respect_side_visibility():

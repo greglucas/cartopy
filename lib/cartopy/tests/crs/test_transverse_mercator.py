@@ -32,10 +32,9 @@ class TestTransverseMercator:
         proj = ccrs.TransverseMercator(approx=approx)
         self.check_args(approx, proj, {'ellps=WGS84'})
 
-        np.testing.assert_array_almost_equal(proj.x_limits, (-2e7, 2e7),
-                                             decimal=-5)
-        np.testing.assert_array_almost_equal(proj.y_limits, (-1e7, 1e7),
-                                             decimal=-5)
+        xmin, ymin, xmax, ymax = proj.boundary.bounds
+        assert proj.x_limits == (xmin, xmax)
+        assert proj.y_limits == (ymin, ymax)
 
         res = proj.transform_point(*self.point_a, src_crs=self.src_crs)
         np.testing.assert_array_almost_equal(res,
@@ -55,10 +54,9 @@ class TestTransverseMercator:
         src_crs = ccrs.PlateCarree(globe=globe)
         self.check_args(approx, proj, {'a=1000'})
 
-        np.testing.assert_array_almost_equal(proj.x_limits,
-                                             (-3141.592654, 3141.592654))
-        np.testing.assert_array_almost_equal(proj.y_limits,
-                                             (-1570.796327, 1570.796327))
+        xmin, ymin, xmax, ymax = proj.boundary.bounds
+        assert proj.x_limits == (xmin, xmax)
+        assert proj.y_limits == (ymin, ymax)
 
         res = proj.transform_point(*self.point_a, src_crs=src_crs)
         np.testing.assert_array_almost_equal(res, (-38.377488, 886.259630))

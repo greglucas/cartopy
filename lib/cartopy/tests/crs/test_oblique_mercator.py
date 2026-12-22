@@ -13,6 +13,7 @@ from typing import NamedTuple
 import numpy as np
 import pyproj
 import pytest
+import shapely
 
 import cartopy.crs as ccrs
 from .helpers import check_proj_params
@@ -237,3 +238,51 @@ def test_gamma_matches_epsg_3375():
     assert spread(gamma=323.1301023611111) < 1e-6
     # Without gamma, PROJ defaults it to alpha and the map comes out turned.
     assert spread() > 100.0
+
+
+@pytest.mark.parametrize('central_latitude', [-22.0, 22.0])
+def test_singular_azimuth_has_valid_boundary(central_latitude):
+    # The boundary is built in PROJ's unrotated plane, which has to work
+    # for the nudged azimuth too.
+    omerc = ccrs.ObliqueMercator(azimuth=90.0,
+                                 central_latitude=central_latitude)
+    assert omerc.boundary.is_valid
+
+
+class TestSeam:
+    """A full periodic domain has two cut sides and no missing geography."""
+
+    @staticmethod
+    def omerc():
+        return ccrs.ObliqueMercator(central_longitude=-161.07,
+                                    central_latitude=54.55, azimuth=90.0,
+                                    scale_factor=1)
+
+    @pytest.mark.parametrize('perturbation', [-0.01, -1e-7, 0., 1e-7, 0.01])
+    def test_a_box_across_the_seam_is_drawn_at_both_edges(self, perturbation):
+        # The seam runs through here, so the box is drawn as two pieces,
+        # not as one piece covering most of the map.
+        omerc = self.omerc()
+        box = shapely.box(-94.0 + perturbation, -14.5,
+                          -74.0 + perturbation, -4.5)
+        drawn = omerc.project_geometry(box, ccrs.PlateCarree())
+        assert len(drawn.geoms) == 2
+        assert drawn.area < 0.05 * omerc.domain.area
+
+    def test_cut_sides_share_geographic_locus(self):
+        projection = self.omerc()
+        crs = projection._built_boundary.native_crs
+        u0, u1 = crs.x_limits
+        v = np.linspace(*crs.y_limits, 101)
+        left = projection.as_geodetic().transform_points(
+            crs, np.full_like(v, u0), v)[:, :2]
+        right = projection.as_geodetic().transform_points(
+            crs, np.full_like(v, u1), v)[:, :2]
+        difference = left - right
+        difference[:, 0] = (difference[:, 0] + 180) % 360 - 180
+        np.testing.assert_allclose(difference, 0, atol=1e-9)
+        for u in [u0, u1]:
+            line = shapely.LineString(np.column_stack([np.full_like(v, u), v]))
+            drawn = projection.project_geometry(line, crs)
+            assert not drawn.is_empty
+            assert drawn.distance(projection.boundary) < 1e-7

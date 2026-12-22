@@ -8,12 +8,26 @@ Tests for the Equidistant Conic coordinate system.
 """
 
 import numpy as np
-from numpy.testing import assert_almost_equal, assert_array_almost_equal
+from numpy.testing import (
+    assert_allclose,
+    assert_almost_equal,
+    assert_array_almost_equal,
+)
 import pyproj
 import pytest
 
 import cartopy.crs as ccrs
 from .helpers import check_proj_params
+
+
+# The boundary is the densified image of the lon/lat frame the map
+# covers.  Its extremes in y are corners of that frame, so they come out
+# exactly, but the map is widest partway along the arc the far pole
+# projects to, between two samples.  The expected eastings below are the
+# true widths, which the boundary reaches to within its chord tolerance
+# of a millionth of the boundary's extent; hence the relative tolerance
+# rather than an exact comparison.
+BOUNDARY_RTOL = 1e-5
 
 
 class TestEquidistantConic:
@@ -26,11 +40,11 @@ class TestEquidistantConic:
         expected_x = (-22784919.35600352, 22784919.35600352)
         expected_y = (-10001965.729313632, 17558791.85156368)
         if pyproj.__proj_version__ >= '9.2.0':
-            expected_x = (-22784919.3559981, 22784919.3559981)
+            expected_x = (-22784945.90941076, 22784945.90941076)
             expected_y = (-10001965.72931272, 17558791.85157471)
-        assert_almost_equal(np.array(eqdc.x_limits),
-                            expected_x,
-                            decimal=7)
+        assert_allclose(np.array(eqdc.x_limits),
+                        expected_x,
+                        rtol=BOUNDARY_RTOL)
         assert_almost_equal(np.array(eqdc.y_limits),
                             expected_y,
                             decimal=7)
@@ -45,11 +59,11 @@ class TestEquidistantConic:
         expected_x = (-3016.869847713461, 3016.869847713461)
         expected_y = (-1216.6029342241113, 2511.0574375797723)
         if pyproj.__proj_version__ >= '9.2.0':
-            expected_x = (-2960.1009481, 2960.1009481)
+            expected_x = (-2960.10325011, 2960.10325011)
             expected_y = (-1211.05573766, 2606.04249537)
-        assert_almost_equal(np.array(eqdc.x_limits),
-                            expected_x,
-                            decimal=7)
+        assert_allclose(np.array(eqdc.x_limits),
+                        expected_x,
+                        rtol=BOUNDARY_RTOL)
         assert_almost_equal(np.array(eqdc.y_limits),
                             expected_y,
                             decimal=7)
@@ -108,9 +122,9 @@ class TestEquidistantConic:
                       'y_0=0.0', 'lat_1=29.5', 'lat_2=45.5'}
         check_proj_params('eqdc', eqdc, other_args)
 
-        assert_almost_equal(np.array(eqdc.x_limits),
-                            (-3.520038619089038, 3.520038619089038),
-                            decimal=7)
+        assert_allclose(np.array(eqdc.x_limits),
+                        (-3.520040124924161, 3.520040124924161),
+                        rtol=BOUNDARY_RTOL)
         assert_almost_equal(np.array(eqdc.y_limits),
                             (-1.9722220547535922, 2.7066811021065535),
                             decimal=7)
@@ -139,11 +153,11 @@ class TestEquidistantConic:
         expected_x = (-22421870.719894886, 22421870.719894886)
         expected_y = (-12546277.778958388, 17260638.403203618)
         if pyproj.__proj_version__ >= '9.2.0':
-            expected_x = (-22421870.71988974, 22421870.71988976)
+            expected_x = (-22421877.80859049, 22421877.80859049)
             expected_y = (-12546277.77895742, 17260638.403216)
-        assert_almost_equal(np.array(eqdc.x_limits),
-                            expected_x,
-                            decimal=7)
+        assert_allclose(np.array(eqdc.x_limits),
+                        expected_x,
+                        rtol=BOUNDARY_RTOL)
         assert_almost_equal(np.array(eqdc.y_limits),
                             expected_y,
                             decimal=7)

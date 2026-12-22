@@ -5,9 +5,26 @@
 
 import numpy as np
 from numpy.testing import assert_almost_equal, assert_array_almost_equal
+import shapely
 
 import cartopy.crs as ccrs
 from .helpers import check_proj_params
+
+
+def assert_image_boundary(projection):
+    # The ellipsoidal image ends at the geodesic cut locus, not at pi times
+    # the semiaxes. Check a dense interior ring against the point transform.
+    extent = max(np.ptp(projection.x_limits), np.ptp(projection.y_limits))
+    # Spherical inverse formulas lose relative accuracy quadratically near
+    # the antipode. Keep the roundoff amplification below the error budget.
+    inset = extent * np.sqrt(np.finfo(float).eps / 1e-6)
+    inner = projection.domain.buffer(-inset)
+    samples = shapely.get_coordinates(shapely.segmentize(inner.exterior,
+                                                          extent / 1000))
+    geodetic = projection.as_geodetic()
+    ll = geodetic.transform_points(projection, *samples.T)
+    back = projection.transform_points(geodetic, *ll[:, :2].T)[:, :2]
+    assert np.all(np.linalg.norm(back - samples, axis=1) <= extent * 1e-6)
 
 
 class TestAzimuthalEquidistant:
@@ -17,10 +34,7 @@ class TestAzimuthalEquidistant:
                       'y_0=0.0'}
         check_proj_params('aeqd', aeqd, other_args)
 
-        assert_almost_equal(np.array(aeqd.x_limits),
-                            [-20037508.34278924, 20037508.34278924], decimal=6)
-        assert_almost_equal(np.array(aeqd.y_limits),
-                            [-19970326.371123, 19970326.371123], decimal=6)
+        assert_image_boundary(aeqd)
 
     def test_eccentric_globe(self):
         globe = ccrs.Globe(semimajor_axis=1000, semiminor_axis=500,
@@ -30,10 +44,7 @@ class TestAzimuthalEquidistant:
                       'x_0=0.0', 'y_0=0.0'}
         check_proj_params('aeqd', aeqd, other_args)
 
-        assert_almost_equal(np.array(aeqd.x_limits),
-                            [-3141.59265359, 3141.59265359], decimal=6)
-        assert_almost_equal(np.array(aeqd.y_limits),
-                            [-1570.796326795, 1570.796326795], decimal=6)
+        assert_image_boundary(aeqd)
 
     def test_eastings(self):
         aeqd_offset = ccrs.AzimuthalEquidistant(false_easting=1234,
@@ -43,10 +54,7 @@ class TestAzimuthalEquidistant:
                       'y_0=-4321'}
         check_proj_params('aeqd', aeqd_offset, other_args)
 
-        assert_almost_equal(np.array(aeqd_offset.x_limits),
-                            [-20036274.34278924, 20038742.34278924], decimal=6)
-        assert_almost_equal(np.array(aeqd_offset.y_limits),
-                            [-19974647.371123, 19966005.371123], decimal=6)
+        assert_image_boundary(aeqd_offset)
 
     def test_grid(self):
         # USGS Professional Paper 1395, pp 196--197, Table 30
@@ -61,10 +69,7 @@ class TestAzimuthalEquidistant:
                       'y_0=0.0'}
         check_proj_params('aeqd', aeqd, other_args)
 
-        assert_almost_equal(np.array(aeqd.x_limits),
-                            [-3.14159265, 3.14159265], decimal=6)
-        assert_almost_equal(np.array(aeqd.y_limits),
-                            [-3.14159265, 3.14159265], decimal=6)
+        assert_image_boundary(aeqd)
 
         lats, lons = np.mgrid[0:100:10, 0:100:10]
         result = aeqd.transform_points(geodetic, lons.ravel(), lats.ravel())
@@ -130,10 +135,7 @@ class TestAzimuthalEquidistant:
                       'x_0=0.0', 'y_0=0.0'}
         check_proj_params('aeqd', aeqd, other_args)
 
-        assert_almost_equal(np.array(aeqd.x_limits),
-                            [-9.42477796, 9.42477796], decimal=6)
-        assert_almost_equal(np.array(aeqd.y_limits),
-                            [-9.42477796, 9.42477796], decimal=6)
+        assert_image_boundary(aeqd)
 
         result = aeqd.transform_point(100.0, -20.0, geodetic)
 
@@ -152,10 +154,7 @@ class TestAzimuthalEquidistant:
                       'lat_0=90.0', 'x_0=0.0', 'y_0=0.0'}
         check_proj_params('aeqd', aeqd, other_args)
 
-        assert_almost_equal(np.array(aeqd.x_limits),
-                            [-20038296.88254529, 20038296.88254529], decimal=6)
-        assert_almost_equal(np.array(aeqd.y_limits),
-                            [-19970827.86969727, 19970827.86969727], decimal=6)
+        assert_image_boundary(aeqd)
 
         result = aeqd.transform_point(5.0, 80.0, geodetic)
 
@@ -179,10 +178,7 @@ class TestAzimuthalEquidistant:
                       'x_0=50000.0', 'y_0=50000.0'}
         check_proj_params('aeqd', aeqd, other_args)
 
-        assert_almost_equal(np.array(aeqd.x_limits),
-                            [-19987726.36931940, 20087726.36931940], decimal=6)
-        assert_almost_equal(np.array(aeqd.y_limits),
-                            [-19919796.94787477, 20019796.94787477], decimal=6)
+        assert_image_boundary(aeqd)
 
         pt_lat = 13 + (20 + 20.53846 / 60) / 60
         pt_lon = 144 + (38 + 7.19265 / 60) / 60
@@ -210,10 +206,7 @@ class TestAzimuthalEquidistant:
                       'x_0=28657.52', 'y_0=67199.99000000001'}
         check_proj_params('aeqd', aeqd, other_args)
 
-        assert_almost_equal(np.array(aeqd.x_limits),
-                            [-20009068.84931940, 20066383.88931940], decimal=6)
-        assert_almost_equal(np.array(aeqd.y_limits),
-                            [-19902596.95787477, 20036996.93787477], decimal=6)
+        assert_image_boundary(aeqd)
 
         pt_lat = 15 + (14 + 47.4930 / 60) / 60
         pt_lon = 145 + (47 + 34.9080 / 60) / 60

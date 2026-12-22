@@ -48,7 +48,9 @@ class TestLicenseHeaders:
             or cannot be found by subprocess, an IOError may also be raised.
 
         """
-        # Check the repo dir is under git.
+        # Check the repo dir is under git. A worktree's ".git" is a file
+        # pointing at the real one, not a directory, so check either can
+        # exist rather than requiring a directory specifically.
         if not (REPO_DIR / '.git').exists():
             raise ValueError(f'{REPO_DIR} is not a git repository.')
 

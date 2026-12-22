@@ -156,6 +156,21 @@ def test_geoaxes_set_boundary_clipping():
     return fig
 
 
+@pytest.mark.parametrize('central_longitude', [90, 180, 270])
+def test_full_longitude_extent_spans_polar_disk(central_longitude):
+    """A full turn must keep its area even when both meridians coincide."""
+    source = ccrs.PlateCarree(central_longitude=central_longitude)
+    target = ccrs.NorthPolarStereo(central_longitude=central_longitude)
+    fig = plt.figure()
+    ax = fig.add_subplot(projection=target)
+    ax.set_extent([-180, 180, 0, 89.5], crs=source)
+
+    radius = np.hypot(*target.transform_point(90, 0, source))
+    assert ax.get_xlim() == pytest.approx((-radius, radius), abs=1e-7)
+    assert ax.get_ylim() == pytest.approx((-radius, radius), abs=1e-7)
+    plt.close(fig)
+
+
 def test_geoaxes_set_boundary_survives_panning():
     """A transAxes boundary must survive panning far from the initial view."""
     fig = plt.figure()
@@ -224,3 +239,18 @@ def test_tissot_circles_on_map_ellipsoid(globe):
     np.testing.assert_allclose(np.hypot(drawn[:, 0], drawn[:, 1]), 500e3,
                                rtol=1e-9)
     plt.close()
+
+
+def test_extent_is_kept_for_the_current_view_only():
+    fig = plt.figure()
+    ax = fig.add_subplot(projection=ccrs.Orthographic(-40, 25))
+    ax.set_global()
+    first = ax.get_extent(ccrs.PlateCarree())
+    assert ax.get_extent(ccrs.PlateCarree()) == first
+    assert ax._get_extent_geom(ccrs.PlateCarree()) is ax._get_extent_geom(
+        ccrs.PlateCarree())
+    ax.set_extent([-60, -20, 10, 40], crs=ccrs.PlateCarree())
+    zoomed = ax.get_extent(ccrs.PlateCarree())
+    assert zoomed != first
+    assert zoomed[0] > -70 and zoomed[1] < -10
+    plt.close(fig)
