@@ -598,10 +598,13 @@ class GeoAxes(matplotlib.axes.Axes):
         """
         Returns
         -------
-        A string formatted for the Matplotlib GUI status bar.
+        A string formatted for the Matplotlib GUI status bar: the
+        projected coordinates, then the longitude and latitude of the
+        point on the globe.  On a rotated pole map these are the true
+        longitude and latitude, not the rotated ones.
 
         """
-        lon, lat = self.projection.as_geodetic().transform_point(
+        lon, lat = self.projection._true_geodetic().transform_point(
             x, y, self.projection,
         )
 
@@ -649,7 +652,8 @@ class GeoAxes(matplotlib.axes.Axes):
             The radius in km of the circles to be drawn.
         lons
             A numpy.ndarray, list or tuple of longitude values that
-            locate the centre of each circle. Specifying more than one
+            locate the centre of each circle, in the geodetic system of
+            the map's globe. Specifying more than one
             dimension allows individual points to be drawn whereas a
             1D array produces a grid of points.
         lats
@@ -663,10 +667,19 @@ class GeoAxes(matplotlib.axes.Axes):
         ``**kwargs`` are passed through to
         :class:`cartopy.feature.ShapelyFeature`.
 
+        Each circle is the set of points *rad_km* from its centre on the
+        map's own ellipsoid, so its shape on the map shows the
+        projection's distortion there.
+
         """
         from cartopy import geodesic
 
-        geod = geodesic.Geodesic()
+        # The circles are measured on the map's ellipsoid and placed in its
+        # longitude and latitude, so that a projection that keeps shapes
+        # draws them as circles.
+        geodetic = ccrs.Geodetic(globe=self.projection.globe)
+        ellipsoid = geodetic.get_geod()
+        geod = geodesic.Geodesic(ellipsoid.a, ellipsoid.f)
         geoms = []
 
         if lons is None:
@@ -689,8 +702,7 @@ class GeoAxes(matplotlib.axes.Axes):
             circle = geod.circle(lon, lat, rad_km * 1e3, n_samples=n_samples)
             geoms.append(shapely.Polygon(circle))
 
-        feature = cartopy.feature.ShapelyFeature(geoms, ccrs.Geodetic(),
-                                                 **kwargs)
+        feature = cartopy.feature.ShapelyFeature(geoms, geodetic, **kwargs)
         return self.add_feature(feature)
 
     def add_feature(self, feature, *, autolim=False, **kwargs):
@@ -790,7 +802,7 @@ class GeoAxes(matplotlib.axes.Axes):
                 warnings.warn(f'Approximating coordinate system {crs!r} with '
                               'a RotatedPole projection.')
             elif hasattr(crs, 'is_geodetic') and crs.is_geodetic():
-                proj = ccrs.PlateCarree(globe=crs.globe)
+                proj = crs._lonlat_plate_carree()
                 warnings.warn(f'Approximating coordinate system {crs!r} with '
                               'the PlateCarree projection.')
             else:
@@ -1510,7 +1522,9 @@ class GeoAxes(matplotlib.axes.Axes):
         the Y axis.
         """
         if crs is None:
-            crs = ccrs.PlateCarree(globe=self.projection.globe)
+            # Longitude and latitude on the map's own datum, the same
+            # system the cursor readout shows.
+            crs = self.projection._lonlat_plate_carree()
         from cartopy.mpl.gridliner import Gridliner
         gl = Gridliner(
             self, crs=crs, draw_labels=draw_labels, xlocator=xlocs,

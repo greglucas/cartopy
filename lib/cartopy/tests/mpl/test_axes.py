@@ -206,3 +206,21 @@ def test_shared_axes_zoom_propagation():
 
     assert ax2.get_xlim() == (-20, 20)
     assert ax2.get_ylim() == (-10, 10)
+
+
+@pytest.mark.parametrize('globe', [ccrs.Globe(ellipse='sphere'),
+                                   ccrs.Globe(ellipse='WGS84')])
+def test_tissot_circles_on_map_ellipsoid(globe):
+    # An azimuthal equidistant map keeps distances from its centre, so the
+    # points of a circle about the centre measured on the map's own
+    # ellipsoid are all drawn the same distance from it.
+    projection = ccrs.AzimuthalEquidistant(central_longitude=10,
+                                           central_latitude=45, globe=globe)
+    ax = plt.axes(projection=projection)
+    artist = ax.tissot(rad_km=500, lons=[10], lats=[45])
+    [circle] = artist._feature.geometries()
+    lon, lat = np.asarray(circle.exterior.coords).T
+    drawn = projection.transform_points(artist._feature.crs, lon, lat)
+    np.testing.assert_allclose(np.hypot(drawn[:, 0], drawn[:, 1]), 500e3,
+                               rtol=1e-9)
+    plt.close()

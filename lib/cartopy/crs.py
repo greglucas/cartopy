@@ -34,6 +34,19 @@ WGS84_SEMIMINOR_AXIS = 6356752.3142
 
 
 # Cache the transformer creation method
+# The coordinate system of CRS.as_geodetic: longitude then latitude, in
+# degrees.
+_LONLAT_DEGREES = {
+    'subtype': 'ellipsoidal',
+    'axis': [
+        {'name': 'Geodetic longitude', 'abbreviation': 'Lon',
+         'direction': 'east', 'unit': 'degree'},
+        {'name': 'Geodetic latitude', 'abbreviation': 'Lat',
+         'direction': 'north', 'unit': 'degree'},
+    ],
+}
+
+
 @lru_cache
 def _get_transformer_from_crs(src_crs, tgt_crs):
     return Transformer.from_crs(src_crs, tgt_crs, always_xy=True)
@@ -340,8 +353,109 @@ class CRS(pyproj.crs.CustomConstructorCRS):
         Return a new Geodetic CRS with the same ellipse/datum as this
         CRS.
 
+        Its coordinates are longitude then latitude, in degrees, with
+        longitude measured from Greenwich, whatever axis order, angle unit
+        or prime meridian this CRS's own geographic system uses.  A CRS
+        defined on a rotated pole keeps its rotated longitude and latitude.
+
         """
-        return CRS(self.geodetic_crs.srs)
+        return CRS(self._geodetic_lonlat(self.geodetic_crs).srs)
+
+    def _true_geodetic(self):
+        """
+        The geodetic system of this CRS in the longitude and latitude of
+        the globe itself.
+
+        This is :meth:`as_geodetic`, except that for a CRS defined on a
+        rotated pole it is the unrotated system rather than the rotated
+        one.  It is what a map shows as longitude and latitude: the cursor
+        readout, the default gridlines and tick labels, and extents.
+
+        """
+        geodetic = self.geodetic_crs
+        if geodetic.is_derived:
+            # A rotated pole is a conversion from a base geographic system,
+            # whose longitude and latitude are the true ones.
+            geodetic = pyproj.CRS.from_json_dict(
+                geodetic.to_json_dict()['base_crs'])
+        return CRS(self._geodetic_lonlat(geodetic).srs)
+
+    def _lonlat_plate_carree(self):
+        """
+        A :class:`PlateCarree` in the longitude and latitude of
+        :meth:`_true_geodetic`, for gridlines, tick labels and extents.
+
+        A CRS built from a Globe has its geodetic system on that Globe, so
+        this is ``PlateCarree(globe=self.globe)``, which keeps PlateCarree's
+        shortcuts between maps on the same Globe.  A CRS built from a PROJ
+        string, WKT or pyproj CRS, such as an EPSG projection, has only a
+        default Globe, so its PlateCarree is made from its geodetic system.
+        """
+        if self._proj4_params:
+            return PlateCarree(globe=self.globe)
+        return PlateCarree._from_geodetic(self._true_geodetic())
+
+    # Whether the prime meridian in this CRS's datum stands for a shift of
+    # its x coordinate rather than being part of the datum.
+    _prime_meridian_is_offset = False
+
+    def _geodetic_lonlat(self, geodetic):
+        """
+        *geodetic*, a geographic system of this CRS, on the same datum but
+        in longitude and latitude degrees measured from Greenwich, and
+        bound to WGS84 in the same way as this CRS.
+        """
+        axes = [(axis.direction, axis.unit_name) for axis in geodetic.axis_info]
+        prime_meridian = math.degrees(
+            geodetic.prime_meridian.longitude
+            * geodetic.prime_meridian.unit_conversion_factor)
+        lonlat_axes = axes == [('east', 'degree'), ('north', 'degree')]
+        if not lonlat_axes or prime_meridian:
+            base = geodetic.to_json_dict()
+            definition = dict(base)
+            if not lonlat_axes:
+                # EPSG geographic systems often put latitude first, and
+                # some use other angle units (grads for NTF Paris).  The
+                # datum is kept as it is, because PROJ identifies it by
+                # name to find the shift to other datums.
+                definition['coordinate_system'] = _LONLAT_DEGREES
+                # The identifier names the original axes.
+                definition.pop('id', None)
+            if prime_meridian and self._prime_meridian_is_offset:
+                definition['datum'].pop('prime_meridian', None)
+            elif prime_meridian and not geodetic.is_derived:
+                # Longitudes are measured from Greenwich, as they are for
+                # every other CRS, rather than from the datum's own prime
+                # meridian (Paris for NTF Paris).  Removing the prime
+                # meridian from the datum would make it a different datum
+                # to PROJ, so the longitudes are shifted by a pole rotation
+                # that turns only about the pole, the same way that
+                # RotatedPole defines its rotated system.
+                definition = {
+                    'type': 'DerivedGeographicCRS',
+                    'name': base['name'],
+                    # The base keeps its own axes, because a base system
+                    # written as WKT carries no axes, and reading it back
+                    # would take those of the datum's EPSG system.
+                    'base_crs': base,
+                    'conversion': {
+                        'name': 'Longitude from Greenwich',
+                        'method': {'name': 'PROJ ob_tran o_proj=longlat'},
+                        'parameters': [
+                            {'name': 'o_lat_p', 'value': 90,
+                             'unit': 'degree'},
+                            {'name': 'lon_0', 'value': -prime_meridian,
+                             'unit': 'degree'}]},
+                    'coordinate_system': _LONLAT_DEGREES}
+            geodetic = pyproj.CRS.from_json_dict(definition)
+        if self.is_bound:
+            # pyproj's geodetic_crs leaves out the shift to WGS84 (towgs84
+            # or nadgrids) that this CRS is bound to.  Without it PROJ
+            # would put a WGS84 point in one place in this CRS and in
+            # another in its geodetic system.
+            geodetic = pyproj.CRS.from_json_dict(
+                dict(self.to_json_dict(), source_crs=geodetic.to_json_dict()))
+        return geodetic
 
     def is_geodetic(self):
         return self.is_geographic
@@ -1385,12 +1499,26 @@ class PlateCarree(_CylindricalProjection):
 
         """
         globe = globe or Globe(semimajor_axis=WGS84_SEMIMAJOR_AXIS)
-        proj4_params = [('proj', 'latlong'), ('pm', central_longitude)]
+        # PROJ rejects a prime meridian of -0.0.
+        proj4_params = [('proj', 'latlong'), ('pm', central_longitude or 0.0)]
         x_max = 180
         y_max = 90
         # Set the threshold around 0.5 if the x max is 180.
         self.threshold = x_max / 360
         super().__init__(proj4_params, x_max, y_max, globe=globe)
+
+    @classmethod
+    def _from_geodetic(cls, geodetic):
+        """
+        A PlateCarree whose x and y are the longitude and latitude of the
+        geographic CRS *geodetic*, for a datum that no Globe describes.
+        """
+        self = cls.__new__(cls)
+        self.threshold = 180 / 360
+        # The prime meridian of this datum, if it has one, is part of it.
+        self._prime_meridian_is_offset = False
+        _CylindricalProjection.__init__(self, geodetic.srs, 180, 90)
+        return self
 
     def _bbox_and_offset(self, other_plate_carree):
         """
@@ -1441,7 +1569,11 @@ class PlateCarree(_CylindricalProjection):
 
         # Optimise the PlateCarree -> PlateCarree case where no
         # wrapping or interpolation needs to take place.
-        if return_value is None and isinstance(src_crs, PlateCarree):
+        # A PlateCarree made from a geodetic system has no proj4 parameters
+        # to compare.
+        if (return_value is None and isinstance(src_crs, PlateCarree)
+                and 'pm' in self.proj4_params
+                and 'pm' in src_crs.proj4_params):
             self_params = self.proj4_params.copy()
             src_params = src_crs.proj4_params.copy()
             self_params.pop('pm')
@@ -1471,11 +1603,9 @@ class PlateCarree(_CylindricalProjection):
 
         return return_value
 
-    def as_geodetic(self):
-        from pyproj import CRS as P_CRS
-        d = self.geodetic_crs.to_json_dict()
-        d['datum'].pop('prime_meridian', None)
-        return CRS(P_CRS.from_json_dict(d))
+    # PlateCarree's prime meridian is how x is offset by the central
+    # longitude; its datum measures longitude from Greenwich.
+    _prime_meridian_is_offset = True
 
 
 class TransverseMercator(Projection):

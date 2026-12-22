@@ -621,6 +621,31 @@ def test_gridliner_labels_zoom():
     assert gl._labels == gl._all_labels[:20]
 
 
+def test_gridliner_epsg_datum():
+    # An EPSG map on NTF (Paris) draws its default gridlines in longitude
+    # and latitude on NTF, the system the cursor readout shows, not on a
+    # default WGS84 globe.
+    fig = plt.figure()
+    proj = ccrs.epsg(27572)
+    ax = fig.add_subplot(1, 1, 1, projection=proj)
+    gl = ax.gridlines(draw_labels=True)
+    assert isinstance(gl.crs, ccrs.PlateCarree)
+    lons = np.array([-2.0, 2.0, 6.0])
+    lats = np.array([43.0, 47.0, 50.0])
+    on_map = proj.transform_points(gl.crs, lons, lats)[:, :2]
+    np.testing.assert_allclose(
+        on_map, proj.transform_points(proj.as_geodetic(), lons, lats)[:, :2],
+        atol=1e-6)
+    lonlat = [ax.format_coord(x, y).split('(')[1] for x, y in on_map]
+    assert lonlat == ['43.000000°N, 2.000000°W)', '47.000000°N, 2.000000°E)',
+                      '50.000000°N, 6.000000°E)']
+    # The same longitudes and latitudes on WGS84 are 40 to 70 m away.
+    wgs84 = proj.transform_points(ccrs.Geodetic(), lons, lats)[:, :2]
+    assert np.all(np.hypot(*(wgs84 - on_map).T) > 30)
+    fig.draw_without_rendering()
+    plt.close(fig)
+
+
 def test_gridliner_with_globe():
     fig = plt.figure()
     proj = ccrs.PlateCarree(globe=ccrs.Globe(semimajor_axis=12345))

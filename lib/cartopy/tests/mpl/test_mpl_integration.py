@@ -233,11 +233,12 @@ def test_cursor_values():
     assert (r.encode('ascii', 'ignore') ==
             b'-9.691e+05, -4.457e+06 (50.716617N, 12.267069W)')
 
+    # A point past the edge of the map shows the longitude it stands for.
     ax = plt.axes(projection=ccrs.PlateCarree())
     x, y = np.array([-181.5, 50.])
     r = ax.format_coord(x, y)
     assert (r.encode('ascii', 'ignore') ==
-            b'-181.5, 50 (50.000000N, 181.500000W)')
+            b'-181.5, 50 (50.000000N, 178.500000E)')
 
     ax = plt.axes(projection=ccrs.Robinson())
     x, y = np.array([16060595.2, 2363093.4])
@@ -245,6 +246,25 @@ def test_cursor_values():
     assert re.search(b'1.606e\\+07, 2.363e\\+06 '
                      b'\\(22.09[0-9]{4}N, 173.70[0-9]{4}E\\)',
                      r.encode('ascii', 'ignore'))
+
+
+def test_cursor_values_epsg():
+    # An EPSG projection on NTF (Paris) shows longitude from Greenwich and
+    # latitude in degrees, not the grads from Paris of its own geographic
+    # system.
+    ax = plt.axes(projection=ccrs.epsg(27572))
+    r = ax.format_coord(600990.89, 2427961.51)
+    assert (r.encode('ascii', 'ignore') ==
+            b'6.01e+05, 2.428e+06 (48.850069N, 2.350723E)')
+
+
+def test_cursor_values_rotated_pole():
+    # A rotated pole map shows its rotated coordinates, then the true
+    # longitude and latitude of the point (Paris here).
+    ax = plt.axes(projection=ccrs.RotatedPole(177.5, 37.5))
+    r = ax.format_coord(3.195408, -3.542690)
+    assert (r.encode('ascii', 'ignore') ==
+            b'3.195, -3.543 (48.850000N, 2.350001E)')
 
 
 PARAMETRIZE_PCOLORMESH_WRAP = pytest.mark.parametrize(

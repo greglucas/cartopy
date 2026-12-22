@@ -141,8 +141,8 @@ class _PlateCarreeFormatter(Formatter):
                                                     ccrs.Mercator)):
             raise TypeError("This formatter cannot be used with "
                             "non-rectangular projections.")
-        # The transforms need to use the same globe
-        self._target_projection = ccrs.PlateCarree(globe=self._source_projection.globe)
+        # Longitude and latitude on the map's own datum
+        self._target_projection = self._source_projection._lonlat_plate_carree()
 
     def set_locs(self, locs):
         super().set_locs(locs)

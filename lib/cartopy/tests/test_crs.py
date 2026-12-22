@@ -365,6 +365,90 @@ def test_transform_point_no_warning():
         p2.transform_point(1, 2, p)
 
 
+@pytest.mark.parametrize('proj', [ccrs.Mercator, ccrs.PlateCarree])
+def test_as_geodetic_keeps_datum_shift(proj):
+    # A WGS84 point must land in the same place whether it is projected
+    # directly or through the projection's geodetic system.
+    globe = ccrs.Globe(ellipse='intl', towgs84='-87,-98,-121')
+    p = proj(globe=globe)
+    geodetic = p.as_geodetic()
+    assert geodetic.is_bound
+    lonlat = geodetic.transform_point(2, 48, ccrs.Geodetic())
+    assert_arr_almost_eq(p.transform_point(*lonlat, geodetic),
+                         p.transform_point(2, 48, ccrs.Geodetic()))
+    # A strip ending on the WGS84 antimeridian crosses the map's own seam,
+    # which the datum shift moves a little way from it.
+    strip = shapely.box(-180, -30, -179.999, 30)
+    result = p.project_geometry(strip, ccrs.Geodetic())
+    assert result.area < 1e-3 * (p.x_limits[1] - p.x_limits[0]) * (
+        p.y_limits[1] - p.y_limits[0])
+
+
+def test_as_geodetic_longitude_latitude_degrees():
+    # EPSG:27572 is on NTF (Paris), whose own geographic system puts
+    # latitude first, in grads, with longitude measured from Paris.  Its
+    # geodetic system keeps that datum but gives longitude from Greenwich
+    # and then latitude, in degrees.
+    p = ccrs.epsg(27572)
+    geodetic = p.as_geodetic()
+    assert [(axis.direction, axis.unit_name)
+            for axis in geodetic.axis_info] == [('east', 'degree'),
+                                                ('north', 'degree')]
+    x, y = 600990.89, 2427961.51
+    # NTF with longitude from Greenwich (EPSG:4275) is the same datum.  The
+    # two differ by 3e-9 degrees because EPSG gives the Paris meridian as
+    # a rounded number of grads, and the shift between them in seconds.
+    ntf = pyproj.Transformer.from_crs(p, 'EPSG:4275', always_xy=True)
+    assert_almost_equal(geodetic.transform_point(x, y, p),
+                        ntf.transform(x, y), decimal=8)
+    # A WGS84 point is shifted onto NTF the same way whether it is
+    # projected directly or through the geodetic system.
+    lonlat = geodetic.transform_point(2.35, 48.85, ccrs.Geodetic())
+    assert_arr_almost_eq(p.transform_point(*lonlat, geodetic),
+                         p.transform_point(2.35, 48.85, ccrs.Geodetic()))
+
+    # EPSG:3857 is on WGS84, whose EPSG geographic system puts latitude
+    # first.
+    geodetic = ccrs.epsg(3857).as_geodetic()
+    assert [axis.direction for axis in geodetic.axis_info] == ['east',
+                                                               'north']
+
+
+def test_true_geodetic_unrotates():
+    # The rotated pole's geodetic system is its rotated longitude and
+    # latitude; the true one is that of the globe.
+    rp = ccrs.RotatedPole(177.5, 37.5)
+    x, y = rp.transform_point(2.35, 48.85, ccrs.Geodetic())
+    assert_almost_equal(rp.as_geodetic().transform_point(x, y, rp), (x, y))
+    assert_almost_equal(rp._true_geodetic().transform_point(x, y, rp),
+                        (2.35, 48.85))
+    # Elsewhere the two are the same system.
+    for p in [ccrs.epsg(27572), ccrs.Mercator(), ccrs.PlateCarree(90)]:
+        assert p._true_geodetic() == p.as_geodetic()
+
+
+def test_lonlat_plate_carree():
+    # A map built from a Globe gets PlateCarree on that Globe; one built
+    # from an EPSG code gets PlateCarree on its own geodetic system.
+    globe = ccrs.Globe(ellipse='intl', towgs84='-87,-98,-121')
+    assert (ccrs.Mercator(globe=globe)._lonlat_plate_carree()
+            == ccrs.PlateCarree(globe=globe))
+    pc = ccrs.epsg(27572)._lonlat_plate_carree()
+    assert isinstance(pc, ccrs.PlateCarree)
+    assert pc.as_geodetic() == ccrs.epsg(27572).as_geodetic()
+    assert pickle.loads(pickle.dumps(pc)) == pc
+    # PlateCarree's shortcut between PlateCarrees on the same Globe does
+    # not apply to it.
+    line = shapely.LineString([(-170, 10), (170, 20)])
+    coords = shapely.get_coordinates(
+        ccrs.PlateCarree().project_geometry(line, pc))
+    assert_almost_equal(coords[[0, -1]], [(-170, 10), (170, 20)])
+
+
+def test_plate_carree_negative_zero():
+    assert ccrs.PlateCarree(-0.0) == ccrs.PlateCarree(0)
+
+
 def test_geographic_bounds_no_area_of_use():
     # Should default to global bounds if no area of use
     wkt = ('GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",'
